@@ -159,8 +159,10 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         tamanho = int(self.headers.get("Content-Length", 0))
+        bruto = self.rfile.read(tamanho)
+        print("WEBHOOK RECEBIDO:", bruto[:500], flush=True)
         try:
-            corpo = json.loads(self.rfile.read(tamanho) or b"{}")
+            corpo = json.loads(bruto or b"{}")
         except json.JSONDecodeError:
             corpo = {}
         self.send_response(200)
@@ -177,8 +179,8 @@ class Handler(BaseHTTPRequestHandler):
                         if resposta:
                             enviar(numero, resposta)
 
-    def log_message(self, *args):
-        pass
+    def log_message(self, formato, *args):
+        print("HTTP:", formato % args, flush=True)
 
 
 if __name__ == "__main__":
