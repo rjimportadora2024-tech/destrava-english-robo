@@ -108,18 +108,54 @@ def enviar(numero, texto):
         print("Enviado:", resp.status)
 
 
+PRIVACIDADE_HTML = """<!DOCTYPE html>
+<html lang="pt-BR"><head><meta charset="utf-8">
+<title>Destrava English - Privacidade e exclusão de dados</title></head>
+<body>
+<h1>Destrava English</h1>
+<h2>Política de Privacidade</h2>
+<p>Escola de inglês para adultos iniciantes, com aulas pelo WhatsApp
+e ajuda de inteligência artificial. Coletamos nome, número de WhatsApp
+e as mensagens/áudios das lições apenas para enviar lições, corrigir
+e acompanhar o progresso, em conversa privada. Nunca vendemos dados
+nem enviamos spam. Pagamentos são tratados pelo provedor de pagamento;
+não guardamos número de cartão. Não prometemos fluência em prazo
+determinado.</p>
+<h2>Termos de Serviço</h2>
+<p>Teste grátis de 7 dias; depois, plano mensal ou trimestral conforme
+a página de vendas. Cancelamento fácil a qualquer momento e reembolso
+em até 7 dias após o pagamento, conforme informado na contratação.</p>
+<h2>Exclusão de dados do usuário</h2>
+<p>Para pedir a exclusão dos seus dados, envie a palavra PARAR na
+conversa do WhatsApp da escola ou peça pelo WhatsApp/e-mail de contato
+informado na página de vendas. Apagamos nome, número e histórico de
+lições em até 30 dias, salvo obrigação legal de retenção.</p>
+</body></html>"""
+
+
 class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
-        # Verificação do webhook que a Meta faz ao ligar o endereço.
-        q = parse_qs(urlparse(self.path).query)
-        if q.get("hub.verify_token", [""])[0] == VERIFY_TOKEN:
-            corpo = q.get("hub.challenge", [""])[0].encode()
+        caminho = urlparse(self.path).path
+        if caminho in ("/", "/privacidade", "/termos", "/exclusao-de-dados"):
+            q = parse_qs(urlparse(self.path).query)
+            if "hub.challenge" in q:
+                if q.get("hub.verify_token", [""])[0] == VERIFY_TOKEN:
+                    corpo = q.get("hub.challenge", [""])[0].encode()
+                    self.send_response(200)
+                    self.end_headers()
+                    self.wfile.write(corpo)
+                else:
+                    self.send_response(403)
+                    self.end_headers()
+                return
+            corpo = PRIVACIDADE_HTML.encode()
             self.send_response(200)
+            self.send_header("Content-Type", "text/html; charset=utf-8")
             self.end_headers()
             self.wfile.write(corpo)
-        else:
-            self.send_response(403)
-            self.end_headers()
+            return
+        self.send_response(404)
+        self.end_headers()
 
     def do_POST(self):
         tamanho = int(self.headers.get("Content-Length", 0))
