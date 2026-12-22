@@ -7,6 +7,7 @@ Recebe as mensagens pelo webhook da Meta e responde com as lições 1 e 2.
 Variáveis de ambiente (ficam só no servidor, nunca no chat):
   WHATSAPP_TOKEN        token novo gerado no painel da Meta
   WHATSAPP_PHONE_ID     ID do número (phone number id) do painel
+  WHATSAPP_WABA_ID      ID da conta do WhatsApp Business (não é segredo)
   VERIFY_TOKEN          senha de verificação que nós criamos para o webhook
   PORT                  porta do servidor (padrão 8000)
 
@@ -15,12 +16,14 @@ respostas no terminal em vez de enviar, para conferir a lógica.
 """
 import json
 import os
+import urllib.error
 import urllib.request
-from http.server import BaseHTTPRequestHandler, HTTPServer
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse, parse_qs
 
 TOKEN = os.environ.get("WHATSAPP_TOKEN", "")
 PHONE_ID = os.environ.get("WHATSAPP_PHONE_ID", "")
+WABA_ID = os.environ.get("WHATSAPP_WABA_ID", "")
 VERIFY_TOKEN = os.environ.get("VERIFY_TOKEN", "destrava-english-verificacao")
 PORT = int(os.environ.get("PORT", "8000"))
 
@@ -104,8 +107,39 @@ def enviar(numero, texto):
             "Content-Type": "application/json",
         },
     )
-    with urllib.request.urlopen(req, timeout=30) as resp:
-        print("Enviado:", resp.status)
+    try:
+        with urllib.request.urlopen(req, timeout=30) as resp:
+            print("Enviado:", resp.status, flush=True)
+    except urllib.error.HTTPError as e:
+        print("ERRO AO ENVIAR:", e.code, e.read().decode(errors="replace")[:500], flush=True)
+    except Exception as e:
+        print("ERRO AO ENVIAR:", repr(e), flush=True)
+
+
+def assinar_conta():
+    """Liga a conta do WhatsApp (WABA) a este app.
+
+    Sem isso, o campo messages pode estar assinado no painel e mesmo
+    assim nenhuma mensagem de aluno chega no webhook.
+    """
+    if not TOKEN or not WABA_ID:
+        print("Assinatura da conta: falta WHATSAPP_TOKEN ou WHATSAPP_WABA_ID", flush=True)
+        return
+    req = urllib.request.Request(
+        f"https://graph.facebook.com/v25.0/{WABA_ID}/subscribed_apps",
+        data=b"",
+        method="POST",
+        headers={"Authorization": f"Bearer {TOKEN}"},
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=30) as resp:
+            print("Conta do WhatsApp ligada ao app:", resp.status,
+                  resp.read().decode(errors="replace")[:300], flush=True)
+    except urllib.error.HTTPError as e:
+        print("ERRO AO LIGAR CONTA:", e.code,
+              e.read().decode(errors="replace")[:500], flush=True)
+    except Exception as e:
+        print("ERRO AO LIGAR CONTA:", repr(e), flush=True)
 
 
 PRIVACIDADE_HTML = """<!DOCTYPE html>
@@ -157,6 +191,10 @@ class Handler(BaseHTTPRequestHandler):
         self.send_response(404)
         self.end_headers()
 
+    def do_HEAD(self):
+        self.send_response(200)
+        self.end_headers()
+
     def do_POST(self):
         tamanho = int(self.headers.get("Content-Length", 0))
         bruto = self.rfile.read(tamanho)
@@ -185,5 +223,6 @@ class Handler(BaseHTTPRequestHandler):
 
 if __name__ == "__main__":
     modo = "API oficial" if TOKEN and PHONE_ID else "MODO TESTE (só imprime)"
-    print(f"Destrava English robô rodando na porta {PORT} - {modo}")
-    HTTPServer(("", PORT), Handler).serve_forever()
+    print(f"Destrava English robô rodando na porta {PORT} - {modo}", flush=True)
+    assinar_conta()
+    ThreadingHTTPServer(("", PORT), Handler).serve_forever()
